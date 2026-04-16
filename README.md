@@ -4,25 +4,6 @@
 
 ---
 
-## ✨ Phase 1 Features
-
-| Feature | Status |
-|---------|--------|
-| Resume upload (PDF / DOCX / TXT) | ✅ |
-| Resume text paste + demo mode | ✅ |
-| AI-powered deep resume parsing | ✅ Claude AI |
-| Personalized question generation | ✅ Claude AI |
-| 5 Interviewer Archetypes | ✅ |
-| Company targeting (Google, Amazon…) | ✅ |
-| Voice recording + waveform visualizer | ✅ |
-| Text answer fallback | ✅ |
-| AI answer evaluation (5 dimensions) | ✅ Claude AI |
-| Filler word detection | ✅ |
-| Hire / No-Hire signal per answer | ✅ |
-| Full session scorecard | ✅ Claude AI |
-| Dark-mode OS-aesthetic UI | ✅ |
-
----
 
 ## 🏗️ Architecture
 
