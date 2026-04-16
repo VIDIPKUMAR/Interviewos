@@ -160,8 +160,7 @@ Set `ANTHROPIC_API_KEY` for the full AI experience.
 
 **Frontend** Next.js 14 · TypeScript · TailwindCSS · Framer Motion · Web Audio API · Recharts
 
-**AI** Claude claude-opus-4-5 — resume parsing, question generation, answer evaluation, scorecard
+**AI** Gemini — resume parsing, question generation, answer evaluation, scorecard
 
 ---
 
-Built with ❤️ and Claude AI.
