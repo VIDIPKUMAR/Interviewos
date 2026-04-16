@@ -49,14 +49,14 @@ interviewos/
 ### Prerequisites
 - Python 3.10+
 - Node.js 18+
-- An Anthropic API key → https://console.anthropic.com
+- Gemini key
 
 ### 1. Clone & configure
 ```bash
 git clone <repo>
 cd interviewos
 cp .env.example .env
-# Open .env and set: ANTHROPIC_API_KEY=your_key_here
+# Open .env and set: Gemini_key=your_key_here
 ```
 
 ### 2. Start backend
