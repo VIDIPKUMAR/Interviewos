@@ -1,0 +1,246 @@
+/**
+ * InterviewOS - Main App Page
+ * Orchestrates: upload → configure → interview → evaluate → scorecard
+ */
+
+import { useState } from 'react';
+import { useRouter } from 'next/router';
+import ResumeUploader from '../components/resume/ResumeUploader';
+import ResumeCard from '../components/resume/ResumeCard';
+import InterviewConfigurator from '../components/interview/InterviewConfigurator';
+import VoiceRecorder from '../components/interview/VoiceRecorder';
+import EvaluationCard from '../components/interview/EvaluationCard';
+import ScorecardView from '../components/interview/ScorecardView';
+import { interviewApi, evaluationApi } from '../lib/api';
+import { ParsedResume, InterviewConfig, Question, Evaluation, Scorecard, InterviewSession } from '../types';
+
+type Step = 'upload' | 'resume_review' | 'configure' | 'interview' | 'evaluating' | 'showing_eval' | 'scorecard' | 'loading_scorecard';
+
+interface QAPair { question: Question; answer: string; evaluation: Evaluation; }
+
+export default function AppPage() {
+  const router = useRouter();
+  const [step, setStep] = useState<Step>('upload');
+  const [parsedResume, setParsedResume] = useState<ParsedResume | null>(null);
+  const [session, setSession] = useState<InterviewSession | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [currentQuestion, setCurrentQuestion] = useState<Question | null>(null);
+  const [questionNumber, setQuestionNumber] = useState(1);
+  const [totalQuestions, setTotalQuestions] = useState(0);
+  const [qaPairs, setQaPairs] = useState<QAPair[]>([]);
+  const [currentEvaluation, setCurrentEvaluation] = useState<Evaluation | null>(null);
+  const [scorecard, setScorecard] = useState<Scorecard | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [config, setConfig] = useState<InterviewConfig | null>(null);
+
+  const handleResumeParsed = (data: ParsedResume, id: string) => { setParsedResume(data); setStep('resume_review'); };
+  const handleStartConfig = () => setStep('configure');
+
+  const handleStartInterview = async (cfg: InterviewConfig) => {
+    if (!parsedResume) return;
+    setConfig(cfg); setIsLoading(true); setError(null);
+    try {
+      const result = await interviewApi.start({
+        parsed_resume: parsedResume, archetype: cfg.archetype,
+        target_company: cfg.targetCompany, target_role: cfg.targetRole,
+        interview_type: cfg.interviewType, num_questions: cfg.numQuestions,
+      });
+      setSession(result); setSessionId(result.session_id);
+      setCurrentQuestion(result.first_question); setTotalQuestions(result.total_questions);
+      setQuestionNumber(1); setQaPairs([]); setStep('interview');
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to start. Is the backend running on port 5000?');
+    } finally { setIsLoading(false); }
+  };
+
+  const handleAnswerSubmitted = async (answerText: string) => {
+    if (!currentQuestion || !sessionId) return;
+    setStep('evaluating');
+    try {
+      const result = await evaluationApi.evaluate({
+        question: currentQuestion, answer: answerText,
+        candidate_context: { seniority_level: parsedResume?.seniority_level, target_company: config?.targetCompany, strengths: parsedResume?.strengths },
+        archetype: config?.archetype || 'challenger', session_id: sessionId,
+      });
+      setQaPairs(prev => [...prev, { question: currentQuestion, answer: answerText, evaluation: result.evaluation }]);
+      setCurrentEvaluation(result.evaluation); setStep('showing_eval');
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Evaluation failed.'); setStep('interview');
+    }
+  };
+
+  const handleNextQuestion = async () => {
+    if (!sessionId) return;
+    try {
+      const result = await interviewApi.nextQuestion(sessionId);
+      if (result.complete) { await handleGetScorecard(); return; }
+      setCurrentQuestion(result.question); setQuestionNumber(result.question_number);
+      setCurrentEvaluation(null); setStep('interview');
+    } catch { setError('Failed to load next question.'); }
+  };
+
+  const handleGetScorecard = async () => {
+    if (!sessionId) return;
+    setStep('loading_scorecard');
+    try {
+      await interviewApi.complete(sessionId);
+      const result = await evaluationApi.getScorecard(sessionId);
+      setScorecard(result.scorecard); setStep('scorecard');
+    } catch {
+      const avgScore = qaPairs.reduce((s, p) => s + (p.evaluation.overall_score || 5), 0) / Math.max(qaPairs.length, 1);
+      setScorecard({
+        scorecard_title: `${config?.targetCompany || 'Interview'} Results`,
+        candidate_name: parsedResume?.candidate_name || 'Candidate',
+        overall_score: parseFloat(avgScore.toFixed(1)),
+        final_recommendation: avgScore >= 7.5 ? 'Hire' : avgScore >= 6 ? 'Lean Hire' : 'No Hire',
+        confidence: 'medium',
+        round_scores: qaPairs.slice(0, 4).map((p, i) => ({ round: `Q${i+1}`, type: p.question.type, score: p.evaluation.overall_score, signal: p.evaluation.hiring_signal, summary: p.evaluation.one_line_summary })),
+        dimension_averages: { technical_skills: avgScore, communication: avgScore*0.95, problem_solving: avgScore, culture_fit: avgScore*0.9, leadership_potential: avgScore*0.85 },
+        key_strengths: qaPairs.flatMap(p => p.evaluation.strengths||[]).filter(Boolean).slice(0,3),
+        areas_for_growth: qaPairs.flatMap(p => p.evaluation.improvements||[]).filter(Boolean).slice(0,3),
+        interviewer_notes: `Completed ${qaPairs.length}-question interview session.`,
+        next_steps: ['Practice system design', 'Use STAR format for behavioral questions', 'Review core CS fundamentals'],
+        readiness_percentage: Math.round(avgScore * 10),
+        estimated_ready_date: avgScore >= 7 ? '1-2 weeks' : '3-4 weeks',
+      });
+      setStep('scorecard');
+    }
+  };
+
+  const handleRestart = () => {
+    setParsedResume(null); setSession(null); setSessionId(null);
+    setCurrentQuestion(null); setQaPairs([]); setCurrentEvaluation(null);
+    setScorecard(null); setConfig(null); setError(null); setStep('upload');
+  };
+
+  const currentProgressIdx = step === 'upload' || step === 'resume_review' ? 0
+    : step === 'configure' ? 1
+    : step === 'scorecard' || step === 'loading_scorecard' ? 3 : 2;
+
+  return (
+    <div className="min-h-screen grid-bg" style={{ background: '#0a0a0f' }}>
+      {/* Progress sub-header — sits below the global Navbar */}
+      <div className="sticky top-[52px] z-30 flex items-center justify-between px-6 py-2"
+           style={{ background: 'rgba(10,10,15,0.92)', backdropFilter: 'blur(10px)', borderBottom: '1px solid #1e1e2e' }}>
+        <div className="flex items-center gap-1">
+          {['Upload', 'Configure', 'Interview', 'Results'].map((label, i) => (
+            <div key={i} className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono"
+                   style={{ background: i === currentProgressIdx ? 'rgba(99,102,241,0.2)' : 'transparent', color: i < currentProgressIdx ? '#10b981' : i === currentProgressIdx ? '#818cf8' : '#475569', border: i === currentProgressIdx ? '1px solid rgba(99,102,241,0.3)' : '1px solid transparent' }}>
+                {i < currentProgressIdx && <span>✓</span>}{label}
+              </div>
+              {i < 3 && <span style={{ color: '#1e1e2e' }}>›</span>}
+            </div>
+          ))}
+        </div>
+        {(step === 'interview' || step === 'showing_eval') && totalQuestions > 0 && (
+          <div className="text-xs font-mono" style={{ color: '#64748b' }}>Q{questionNumber}/{totalQuestions}</div>
+        )}
+      </div>
+
+      <main className="px-4 py-10 flex flex-col items-center">
+        {error && (
+          <div className="w-full max-w-2xl mb-6 p-4 rounded-xl flex items-center gap-3"
+               style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)' }}>
+            <span>⚠️</span><span className="text-sm flex-1" style={{ color: '#f87171' }}>{error}</span>
+            <button onClick={() => setError(null)} className="text-xs" style={{ color: '#64748b' }}>✕</button>
+          </div>
+        )}
+
+        {step === 'upload' && (
+          <div className="w-full max-w-xl animate-fade-in">
+            <div className="text-center mb-10">
+              <h1 className="text-4xl font-extrabold mb-2" style={{ fontFamily: 'var(--font-display)' }}>Upload Your Resume</h1>
+              <p style={{ color: '#64748b' }}>We'll generate questions tailored to YOUR exact experience.</p>
+            </div>
+            <ResumeUploader onParsed={handleResumeParsed} />
+          </div>
+        )}
+
+        {step === 'resume_review' && parsedResume && (
+          <ResumeCard resume={parsedResume} onContinue={handleStartConfig} />
+        )}
+
+        {step === 'configure' && parsedResume && (
+          isLoading ? (
+            <div className="flex flex-col items-center gap-4 py-20">
+              <div className="w-12 h-12 rounded-full border-4 border-indigo-500 border-t-transparent animate-spin" />
+              <p className="font-mono text-sm" style={{ color: '#6366f1' }}>Generating personalized questions...</p>
+              <p className="text-xs" style={{ color: '#475569' }}>This may take 10–20 seconds with AI</p>
+            </div>
+          ) : (
+            <InterviewConfigurator onStart={handleStartInterview} candidateName={parsedResume.candidate_name} seniority={parsedResume.seniority_level} />
+          )
+        )}
+
+        {step === 'interview' && currentQuestion && (
+          <div className="w-full max-w-2xl animate-fade-in space-y-5">
+            <div className="rounded-xl overflow-hidden" style={{ border: '1px solid #1e1e2e' }}>
+              <div className="flex items-center justify-between px-5 py-3" style={{ background: '#111118', borderBottom: '1px solid #1e1e2e' }}>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-mono px-2 py-1 rounded" style={{ color: '#818cf8', background: 'rgba(99,102,241,0.1)' }}>
+                    {currentQuestion.type?.replace(/_/g, ' ').toUpperCase()}
+                  </span>
+                  <span className="text-xs font-mono px-2 py-1 rounded"
+                        style={{ color: currentQuestion.difficulty === 'hard' ? '#ef4444' : currentQuestion.difficulty === 'medium' ? '#f59e0b' : '#10b981' }}>
+                    {currentQuestion.difficulty?.toUpperCase()}
+                  </span>
+                </div>
+                <span className="text-xs font-mono" style={{ color: '#64748b' }}>~{currentQuestion.time_allocation} min</span>
+              </div>
+              <div className="p-6" style={{ background: '#0d0d14' }}>
+                <p className="text-base leading-relaxed" style={{ fontFamily: 'var(--font-display)', fontSize: '1.05rem' }}>
+                  {currentQuestion.question}
+                </p>
+                {currentQuestion.context && <p className="text-xs mt-2 italic" style={{ color: '#475569' }}>{currentQuestion.context}</p>}
+              </div>
+              {session?.archetype && currentQuestion.follow_ups?.[0] && (
+                <div className="px-5 py-3 flex items-center gap-2" style={{ background: '#111118', borderTop: '1px solid #1e1e2e' }}>
+                  <span className="text-xs font-mono" style={{ color: '#64748b' }}>{session.archetype.name}:</span>
+                  <span className="text-xs" style={{ color: '#475569' }}>{currentQuestion.follow_ups[0]}</span>
+                </div>
+              )}
+            </div>
+            <div className="rounded-xl p-5" style={{ background: '#111118', border: '1px solid #1e1e2e' }}>
+              <h3 className="text-xs font-mono uppercase tracking-widest mb-4" style={{ color: '#64748b' }}>Your Answer</h3>
+              <VoiceRecorder onTranscript={handleAnswerSubmitted} onSkip={handleNextQuestion} />
+            </div>
+          </div>
+        )}
+
+        {step === 'evaluating' && (
+          <div className="flex flex-col items-center gap-4 py-20">
+            <div className="relative w-16 h-16">
+              <div className="w-16 h-16 rounded-full border-4 border-indigo-500 border-t-transparent animate-spin" />
+              <div className="absolute inset-0 flex items-center justify-center text-xl">🧠</div>
+            </div>
+            <p className="font-mono text-sm" style={{ color: '#6366f1' }}>Evaluating your answer...</p>
+          </div>
+        )}
+
+        {step === 'showing_eval' && currentEvaluation && currentQuestion && (
+          <EvaluationCard evaluation={currentEvaluation} questionText={currentQuestion.question}
+            onNext={handleNextQuestion} questionNumber={questionNumber} totalQuestions={totalQuestions}
+            isLast={questionNumber === totalQuestions} />
+        )}
+
+        {step === 'loading_scorecard' && (
+          <div className="flex flex-col items-center gap-4 py-20">
+            <div className="relative w-16 h-16">
+              <div className="w-16 h-16 rounded-full border-4 border-green-500 border-t-transparent animate-spin" />
+              <div className="absolute inset-0 flex items-center justify-center text-xl">📊</div>
+            </div>
+            <p className="font-mono text-sm" style={{ color: '#10b981' }}>Building your scorecard...</p>
+          </div>
+        )}
+
+        {step === 'scorecard' && scorecard && (
+          <ScorecardView scorecard={scorecard}
+            sessionSummary={{ total_questions: qaPairs.length, archetype: config?.archetype || 'challenger', target_company: config?.targetCompany }}
+            onRestart={handleRestart} />
+        )}
+      </main>
+    </div>
+  );
+}
