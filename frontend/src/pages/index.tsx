@@ -94,7 +94,7 @@ export default function LandingPage() {
       </section>
 
       <footer className="border-t py-8 px-8 text-center" style={{ borderColor: 'var(--os-border)', color: 'var(--os-muted)', fontSize: '0.8rem' }}>
-        <span style={{ fontFamily: 'var(--font-mono)' }}>InterviewOS v1.0.0</span> — Built with Claude AI
+        <span style={{ fontFamily: 'var(--font-mono)' }}>InterviewOS v1.0.0</span>
       </footer>
     </div>
   );
