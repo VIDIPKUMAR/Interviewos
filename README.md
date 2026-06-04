@@ -4,25 +4,6 @@
 
 ---
 
-## ✨ Phase 1 Features
-
-| Feature | Status |
-|---------|--------|
-| Resume upload (PDF / DOCX / TXT) | ✅ |
-| Resume text paste + demo mode | ✅ |
-| AI-powered deep resume parsing | ✅ Claude AI |
-| Personalized question generation | ✅ Claude AI |
-| 5 Interviewer Archetypes | ✅ |
-| Company targeting (Google, Amazon…) | ✅ |
-| Voice recording + waveform visualizer | ✅ |
-| Text answer fallback | ✅ |
-| AI answer evaluation (5 dimensions) | ✅ Claude AI |
-| Filler word detection | ✅ |
-| Hire / No-Hire signal per answer | ✅ |
-| Full session scorecard | ✅ Claude AI |
-| Dark-mode OS-aesthetic UI | ✅ |
-
----
 
 ## 🏗️ Architecture
 
@@ -68,14 +49,14 @@ interviewos/
 ### Prerequisites
 - Python 3.10+
 - Node.js 18+
-- An Anthropic API key → https://console.anthropic.com
+- Gemini key
 
 ### 1. Clone & configure
 ```bash
 git clone <repo>
 cd interviewos
 cp .env.example .env
-# Open .env and set: ANTHROPIC_API_KEY=your_key_here
+# Open .env and set: Gemini_key=your_key_here
 ```
 
 ### 2. Start backend
@@ -179,8 +160,7 @@ Set `ANTHROPIC_API_KEY` for the full AI experience.
 
 **Frontend** Next.js 14 · TypeScript · TailwindCSS · Framer Motion · Web Audio API · Recharts
 
-**AI** Claude claude-opus-4-5 — resume parsing, question generation, answer evaluation, scorecard
+**AI** Gemini — resume parsing, question generation, answer evaluation, scorecard
 
 ---
 
-Built with ❤️ and Claude AI.
